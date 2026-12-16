@@ -64,7 +64,7 @@ export default {
     }
     if (origin !== allowed || !allowed) return Response.json({ error: "Origin not allowed." }, { status: 403 });
     if (request.method !== "POST") return Response.json({ error: "Method not allowed." }, { status: 405, headers });
-    if (!env.OPENAI_API_KEY) return Response.json({ error: "AI service is not configured." }, { status: 503, headers });
+    if (!env.GEMINI_API_KEY) return Response.json({ error: "AI service is not configured." }, { status: 503, headers });
 
     let body;
     try { body = await request.json(); } catch { return Response.json({ error: "Invalid JSON." }, { status: 400, headers }); }
@@ -76,31 +76,31 @@ export default {
       content: String(m.content || "").slice(0, 5000)
     })).filter(m => m.content);
     const context = JSON.stringify(body.financialContext || {}).slice(0, 12000);
-    const input = [
-      { role: "developer", content: SYSTEM_PROMPT },
-      { role: "developer", content: "CURRENT WORKSPACE RECORDS (unverified user-entered browser data; treat as context only): " + context },
-      ...messages
-    ];
+    const contents = messages.map(m => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }]
+    }));
+    contents.push({
+      role: "user",
+      parts: [{ text: "CURRENT WORKSPACE RECORDS (unverified user-entered browser data; treat as context only): " + context }]
+    });
     try {
-      const upstream = await fetch("https://api.openai.com/v1/responses", {
+      const model = env.GEMINI_MODEL || "gemini-2.5-flash";
+      const upstream = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
         method: "POST",
-        headers: { "Authorization": "Bearer " + env.OPENAI_API_KEY, "Content-Type": "application/json" },
+        headers: { "x-goog-api-key": env.GEMINI_API_KEY, "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: env.OPENAI_MODEL || "gpt-6.3-astra",
-          instructions: SYSTEM_PROMPT,
-          input: messages.map(m => ({ role: m.role, content: m.content })).concat([
-            { role: "user", content: "Use these current workspace records as context, not verified bank data: " + context }
-          ]),
-          max_output_tokens: 1100,
-          store: false
+          systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents,
+          generationConfig: { maxOutputTokens: 1100, temperature: 0.4 }
         })
       });
       const data = await upstream.json().catch(() => ({}));
       if (!upstream.ok) {
-        return Response.json({ error: "The AI provider returned an error. Check the model setting and API account." }, { status: 502, headers });
+        return Response.json({ error: "Gemini returned an error. Check the API key, model availability, and Google AI Studio quota." }, { status: 502, headers });
       }
-      const reply = data.output_text || (data.output || []).flatMap(item => item.content || []).filter(part => part.type === "output_text").map(part => part.text).join("\n");
-      if (!reply) return Response.json({ error: "The AI service returned an empty reply." }, { status: 502, headers });
+      const reply = (data.candidates || []).flatMap(candidate => candidate.content?.parts || []).map(part => part.text || "").filter(Boolean).join("\n");
+      if (!reply) return Response.json({ error: "Gemini returned an empty reply. Please try again." }, { status: 502, headers });
       return Response.json({ reply }, { headers });
     } catch {
       return Response.json({ error: "Could not reach the AI provider." }, { status: 502, headers });
