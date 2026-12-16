@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-16"
 
 [vars]
-OPENAI_MODEL = "gpt-6.3-astra"
+GEMINI_MODEL = "gemini-2.5-flash"
 
 [secrets]
-required = ["OPENAI_API_KEY"]
+required = ["GEMINI_API_KEY"]
