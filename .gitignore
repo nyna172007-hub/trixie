@@ -5,3 +5,5 @@ dist/
 *.log
 .DS_Store
 .state/
+.dev.vars*
+.wrangler/
